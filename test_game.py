@@ -18,6 +18,54 @@ class Party(unittest.TestCase):
         self.act('select', game)
         self.act('start')
 
+    def test_host_player_and_privacy(self):
+        r = Room()
+        def call(key, action='poll', value=None):
+            return process(r, dict(key=key, action=action, value=value, turn=r.turn), {'Internet':'/'})
+        host = call(r.host, 'host_play', 'Sid')
+        self.assertEqual(host['me'], host['captain'])
+        self.assertEqual(host['invite'], r.invite)
+        self.assertNotIn('session', host)
+        guest = call(r.invite, 'join', 'Riya')
+        for key in [guest['session'], r.watch, r.host]:
+            with self.assertRaises(Refused):
+                call(key, 'host_play', 'Second host')
+        self.assertEqual(len(r.members), 2)
+        for action in ['leave', 'remove']:
+            with self.assertRaises(Refused):
+                call(r.host, action, host['me'])
+        call(r.host, 'captain', guest['me'])
+        call(guest['session'], 'select', 'friend')
+        call(r.host, 'start')
+        self.assertEqual(call(r.host, 'answer', 1)['mine'], 1)
+        self.assertIsNone(call(guest['session'])['mine'])
+        self.assertNotIn('mine', call(r.watch))
+        self.assertNotIn('links', call(guest['session']))
+        call(guest['session'], 'answer', 1)
+        self.assertEqual(call(r.host)['stage'], 'reveal')
+        self.assertEqual(sum(r.scores.values()), 1000)
+        call(r.host, 'lobby')
+        call(r.host, 'remove', guest['me'])
+        self.assertEqual(call(r.host)['captain'], host['me'])
+
+    def test_host_hot_mic(self):
+        r = self.room
+        with self.assertRaises(Refused):
+            process(r, dict(key=r.host, action='host_play', value='Sid'), {})
+        self.assertIsNone(r.host_player)
+        process(r, dict(key=r.host, action='host_play', value='Host'), {})
+        self.choose('clue')
+        for speaker in (r.host_player, '1'):
+            r.speaker = speaker
+            self.act('go')
+            local = process(r, dict(key=r.host), {})
+            self.assertEqual('word' in local, speaker == r.host_player)
+            self.assertNotIn('word', process(r, dict(key=r.watch), {}))
+            if speaker == r.host_player:
+                process(r, dict(key=r.host, action='got', turn=r.turn), {})
+            self.act('end')
+            self.act('next')
+
     def test_bank(self):
         self.assertGreaterEqual(len(decks.FRIENDS), 200)
         self.assertEqual(len(set(map(tuple, decks.FRIENDS))), len(decks.FRIENDS))

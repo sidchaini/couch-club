@@ -1,21 +1,28 @@
 # Couch Club
 
-One TV, one tab per phone, five games. Everyone can play, including whoever brought the laptop.
+[Open Couch Club](https://sidchaini.github.io/couch-club/) · [TV preview](tv-preview.png) · [Phone preview](phone-preview.png)
 
-[TV preview](tv-preview.png) · [Phone preview](phone-preview.png)
+## Play with just phones
 
-## Play on GitHub Pages
+1. On one phone, tap **Host & Play** and pick a nickname. The host plays in this same tab.
+2. Tap **Invite**. Friends can scan the QR code, open the player link, or choose **Join a room** and enter the six-character code.
+3. Pick a game. Friends can join until you start. After a match, use **Pick another game** to keep everyone in the room.
 
-1. Publish the whole `couch-club/` folder alongside the wedding game. Keep the Python and text files with the page. The TV browser fetches them as static files.
-2. Connect the laptop to the TV and open `…/couch-club/main.html` on the published site. Allow a moment on the first load. Click the full-screen icon and keep that tab in front. Refreshing or closing it ends the online room.
-3. Everyone scans the TV code and enters a nickname. A phone can also open the same page and type the six-character code. For a solo test, click the code on the TV to open a controller in a separate tab. Click it again for a second player.
-4. The first person gets the remote. They can select the game, start it, and advance after reveals. To transfer the remote, click a player's name on the TV in the lobby. Players can join in the picker or during setup. After a match, use **Pick another game** to keep the room together.
+**Keep the host tab open and in front.** Reloading it ends an online room. Couch Club requests a screen wake lock where supported, but switching apps or locking the host phone can still interrupt play. Guests can reload their own tab to reconnect.
 
-Use **Invite** to enlarge the QR code, copy a player link, or send a spectator link for a second screen. Players see the question on their phones too. For remote Hot Mic, use a voice call.
+## Add a TV
 
-[Pyodide](https://pyodide.org/en/stable/usage/quickstart.html) runs the Python game engine in the TV browser. [PeerJS](https://peerjs.com/client/faq) connects the phones. Online play requires internet, including for those on the same Wi-Fi. Each phone connects directly to the TV, so network conditions and the host device limit the practical group size. There is no fixed player cap. Restricted networks can block peer connections. Speed scores use arrival time at the host.
+Use **Invite** to copy the spectator link to a TV or second screen. This keeps private answers and Hot Mic words off the TV. For remote Hot Mic, use a voice call.
 
-Rooms are temporary. A player can reload the same phone tab to reconnect. Keep invite links within your group. Questions and answers in the source files are public when published.
+You can also open the site directly on a large screen or choose **TV mode** on mobile. In this mode the shared screen hosts and the first player to join gets the remote. Click the room code on the TV to open a test controller in another tab. Choose **Host & Play** only if this screen is private.
+
+The crown marks who can run the next round. Tap a name in the lobby to transfer the remote. The host keeps room controls and the game still runs on the original device.
+
+## GitHub Pages
+
+The root page opens [main.html](main.html). Publish the repository root including the Python and text files. [Pyodide](https://pyodide.org/en/stable/usage/quickstart.html) runs the Python game engine in the host browser. [PeerJS](https://peerjs.com/client/faq) connects the players. Online play requires internet, including for those on the same Wi-Fi. Each player connects directly to the host, so network conditions and the host device limit the practical group size. There is no fixed player cap. Restricted networks can block peer connections. Speed scores use arrival time at the host.
+
+Rooms are temporary. Keep invite links within your group. Questions and answers in the source files are public when published.
 
 ## Offline Wi-Fi option
 

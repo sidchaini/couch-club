@@ -43,6 +43,7 @@ class Room:
         self.keys = {}
         self.seq = 0
         self.captain = None
+        self.host_player = None
         self.bags = {}
         self.featured = []
         self.turn = 0
@@ -66,20 +67,29 @@ class Room:
         self.pack = 'Mixed'
         self.phase('lobby')
 
-    def join(self, name):
+    def _add_player(self, name):
         check(self.stage in ('lobby', 'setup'), 'Join when the host returns to the game picker.')
         name = text(name, 18)
         check(all(name.casefold() != p['name'].casefold() for p in self.members.values()),
               'That name is playing. Try another.')
         self.seq += 1
         pid = str(self.seq)
-        key = secrets.token_urlsafe(24)
-        self.keys[key] = pid
         self.members[pid] = dict(id=pid, name=name, seen=time.monotonic())
         self.scores[pid] = 0
         if self.captain is None:
             self.captain = pid
+        return pid
+
+    def join(self, name):
+        key = secrets.token_urlsafe(24)
+        self.keys[key] = self._add_player(name)
         return key
+
+    def seat_host(self, name):
+        # This seat is reachable only with the existing host credential.
+        check(self.host_player is None, 'The host is already playing.')
+        self.host_player = self._add_player(name)
+        self.captain = self.host_player
 
     def draw(self, key, pool):
         if not self.bags.get(key):
@@ -227,7 +237,8 @@ class Room:
         self.phase('reveal')
 
     def move(self, user, action, value, turn):
-        control = user in ('host', self.captain)
+        is_host = user == 'host' or (self.host_player is not None and user == self.host_player)
+        control = is_host or user == self.captain
         check(turn == self.turn, 'The round has changed.')
         if action == 'answer':
             return self.answer(user, value)
@@ -249,10 +260,11 @@ class Room:
         if action == 'lobby':
             self.lobby()
         elif action == 'captain':
-            check(user == 'host' and value in self.members)
+            check(is_host and value in self.members)
             self.captain = value
         elif action == 'remove':
-            check((user == 'host' or user == value) and self.stage in ('lobby','setup','final')
+            check((is_host or user == value) and value != self.host_player
+                  and self.stage in ('lobby','setup','final')
                   and value in self.members)
             del self.members[value]
             self.keys = {k: p for k,p in self.keys.items() if p != value}
@@ -329,13 +341,19 @@ def process(room, data, links):
         check(action == 'join', 'Enter a name to play.')
         key = room.join(data.get('value'))
     user = 'host' if key == room.host else 'watch' if key == room.watch else room.keys.get(key)
-    check(user, 'This pass expired. Scan the TV code again.')
-    if action not in ('join', 'poll'):
+    check(user, 'This pass expired. Scan the room code again.')
+    hosting = user == 'host'
+    if action == 'host_play':
+        check(hosting, 'Only the host can take this seat.')
+        room.seat_host(data.get('value'))
+    if hosting and room.host_player:
+        user = room.host_player
+    if action not in ('join', 'poll', 'host_play'):
         room.move(user, action, data.get('value'), data.get('turn'))
     state = room.snapshot(user)
     if action == 'join':
         state['session'] = key
-    if user == 'host':
+    if hosting:
         state['links'] = links.copy()
         state['invite'] = room.invite
         state['watch'] = room.watch

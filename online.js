@@ -1,5 +1,5 @@
-// Static hosting only. The TV runs the same Python room as server.py in WebAssembly.
-// Phones just send JSON to the TV. Nothing is published to a shared database.
+// Static hosting only. The host runs the same Python room as server.py in WebAssembly.
+// Phones just send JSON to the host. Nothing is published to a shared database.
 const online=(()=>{
   const peerUrl='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'
   const runtime='https://cdn.jsdelivr.net/pyodide/v0.27.7/full/'
@@ -45,7 +45,7 @@ def handle(raw, local):
         if local:
             data['key'] = show.host
         elif data.get('key') == show.host:
-            raise game.Refused("Private TV only.")
+            raise game.Refused("Private host only.")
         return json.dumps(game.process(show, data, {'Internet': base_url}))
     except game.Refused as err:
         return json.dumps({'error': str(err)})
@@ -72,7 +72,7 @@ handle`)
         conn.connecting=true
       }
       const c=conn
-      const fail=()=>{clean();conn=null;c.close();reject(Error('Connecting to the TV…'))}
+      const fail=()=>{clean();conn=null;c.close();reject(Error('Connecting to the host…'))}
       const received=raw=>{clean();resolve(JSON.parse(raw))}
       const send=()=>{c.connecting=false;c.send(JSON.stringify(data))}
       const clean=()=>{

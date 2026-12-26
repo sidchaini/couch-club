@@ -5,7 +5,8 @@ const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replac
 const hash=new URLSearchParams(location.hash.slice(1))
 const invite=hash.get('join'), watch=hash.get('watch'), hostKey=hash.get('host')
 const isOnline=!hostKey && !(invite||watch||'').match(/^[\w-]{22}$/)
-const phone=!!invite, tv=!phone&&!watch
+const hosting=!invite&&!watch
+let phone=!!invite
 const sessionName='cc:'+invite
 let key=phone?(sessionStorage.getItem(sessionName)||invite):watch||hostKey||'TV'
 let room,send,stamp='',until=0,busy=false,queued=null,toastTimer,refreshTimer,connected=false
@@ -19,7 +20,7 @@ const games={
 const color=g=>palette[Object.keys(games).indexOf(g)]||gold
 const person=id=>room.players.find(p=>p.id===id)
 const nameOf=id=>esc(person(id)?.name)
-const control=()=>tv||phone&&room.me===room.captain
+const control=()=>hosting||phone&&room.me===room.captain
 const button=(act,label,cl='',val='',disabled=false)=>`<button class="${cl}" data-act="${act}" data-value="${esc(val)}" ${disabled?'disabled':''}>${label}</button>`
 const tools=(act,label,symbol)=>`<button data-act="${act}" class="tool" aria-label="${label}" title="${label}">${icon(symbol)}</button>`
 const title=(t)=>`<h1>${t}</h1>`
@@ -35,16 +36,19 @@ function popup(body){
   modal.showModal()
 }
 function help(){
-  popup(`<h2>Game night</h2><p>Open this page on a laptop connected to the TV. Each player scans the QR code with their phone, picks a nickname and keeps that tab open.</p>
-  <p>The first player gets the remote. They can pick games and move to the next round. Click a name on the TV to hand over the remote.</p>
-  <p>${isOnline?'Keep the TV tab open. Refreshing it closes the room. Friends elsewhere can use the player link or watch on a second screen.':'Connect every phone to the laptop’s Wi-Fi. Keep the Python server running.'} For Hot Mic, everyone needs to hear each other.</p>
+  popup(`<h2>Game night</h2>
+  <p>Pick <b>Host &amp; Play</b> to run the game and answer on one phone. For a separate shared screen, choose <b>TV mode</b> and join from your phone.</p>
+  <p>Friends can scan the QR code, open the player link or enter the room code. The crown marks who has the remote.</p>
+  <p>${isOnline?'Keep the host tab open and on screen. Reloading it ends the room. Use the spectator link for a TV so private answers stay hidden.':'Connect everyone to the same Wi-Fi and keep the Python server running.'} For Hot Mic, everyone needs to hear each other.</p>
   ${room?.game?'<h3>'+games[room.game][0]+'</h3><p>'+games[room.game][2]+'</p>':''}`)
 }
 function bar(){
+  const choosing=room&&['lobby','setup'].includes(room.stage)
   $('bar').innerHTML=brand+'<nav>'+
-    (phone&&room?`<span class="who">${control()?icon('crown'):''}${nameOf(room.me)}</span>`:'')+
+    (phone&&room?`<span class="who">${room.me===room.captain?icon('crown'):''}<span>${nameOf(room.me)}</span></span>`:'')+
     (room&&control()&&!['lobby','setup','final'].includes(room.stage)?button('quit','End game','subtle'):'')+
-    (tv&&room?button('share',icon('share')+' Invite','subtle'):'')+
+    (hosting&&!phone&&choosing?button('playHere','Host &amp; Play','subtle'):'')+
+    (hosting&&room&&(!phone||!choosing)?(phone?tools('share','Invite','share'):button('share',icon('share')+' Invite','subtle')):'')+
     tools('help','How to play','help')+
     (!phone&&document.fullscreenEnabled?tools('full','Full screen','full'):'')+'</nav>'
 }
@@ -59,10 +63,11 @@ function share(){
   popup(`<h2>Invite friends</h2><div class="bigqr">${qr(link('join'))}</div>
   ${label(isOnline?'Room '+room.invite:'Same Wi-Fi')}
   ${['join','watch'].map((k,i)=>`<div class="shareline"><b>${i?'Spectator':'Player'}</b>${button('copy','Copy','subtle',k)}<input readonly aria-label="${k} link" id="${k}" value="${esc(link(k))}"></div>`).join('')}
-  <p>Share the player link with friends. The spectator link mirrors the TV.</p>`)
+  ${navigator.share?button('nativeShare',icon('share')+' Share player link','primary'):''}
+  <p>Use the spectator link on a TV. It keeps each player’s screen private.</p>`)
 }
 function joinStrip(){
-  if(!tv)return ''
+  if(!hosting||phone)return ''
   const url=link('join')
   return `<div class="invite">
     <button class="qr" aria-label="Enlarge QR code" data-act="share">${qr(url)}</button>
@@ -74,31 +79,41 @@ function joinStrip(){
 }
 function roster(){
   return `<footer>${joinStrip()}<div class="roster">${label('Players · '+room.players.length)}
-  <div class="people">${room.players.map(p=>`<button class="person ${p.active?'':'away'}" style="--pc:${palette[(p.id-1)%5]}" data-act="manage" data-value="${p.id}" ${tv?'':'disabled'}>
+  <div class="people">${room.players.map(p=>`<button class="person ${p.active?'':'away'}" style="--pc:${palette[(p.id-1)%5]}" data-act="manage" data-value="${p.id}" ${hosting?'':'disabled'}>
     ${p.id===room.captain?icon('crown'):'<i></i>'}${esc(p.name)}${p.active?'':' · away'}</button>`).join('')||'<span>Waiting for the first player…</span>'}</div>
   </div></footer>`
 }
+function roomStrip(){
+  if(!hosting||!phone)return ''
+  return `<button class="roomstrip" data-act="share"><span>${label(isOnline?'Room code':'Wi-Fi')}<b>${isOnline?esc(room.invite):'Scan to join'}</b></span><span>${icon('share')} Invite</span></button>`
+}
+function exitButton(){
+  if(!phone)return ''
+  if(!hosting)return button('leave','Leave room','subtle')
+  return isOnline?button('closeRoom','End room','subtle'):''
+}
 function lobby(){
-  return `<div class="home">${title('Pick a game'+svg(spark(18,25,1,gold)+spark(38,10,.52,milk),'0 0 48 48'))}
+  return `<div class="home">${roomStrip()}${title('Pick a game'+svg(spark(18,25,1,gold)+spark(38,10,.52,milk),'0 0 48 48'))}
   <div class="covers">${Object.entries(games).map(([k,[name,desc]],i)=>
     `<button style="--box:${palette[i]}" class="cover" data-act="select" data-value="${k}" ${control()?'':'disabled'}>
     <div class="pic">${pictures[k]}</div><div class="boxcopy"><h2>${name}</h2><span>${desc}</span></div>${icon('arrow')}</button>`).join('')}</div>
-  ${phone&&control()?'<p>You have the remote. Pick a game here or on the TV.</p>':''}
+  ${phone&&hosting&&isOnline?'<small>Keep this tab open and on screen to host.</small>':''}
+  ${phone&&!hosting&&control()?'<p>You have the remote. Pick a game to start.</p>':''}
   ${phone&&!control()?'<p>'+nameOf(room.captain)+' has the remote.</p>':''}
-  ${roster()}${phone?button('leave','Leave room','subtle'):''}</div>`
+  ${roster()}${exitButton()}</div>`
 }
 function setup(){
   const g=room.game, [heading,,desc]=games[g], [,min,counts]=room.games[g]
   function picks(title,act,choices,selected){
     return `<div class="setting">${label(title)}<div class="pills">${choices.map(v=>button(act,esc(v),selected===v?'chosen':'',v,!control())).join('')}</div></div>`
   }
-  return `<div class="home"><section class="setup"><div class="poster">${pictures[g]}</div><div>
+  return `<div class="home">${roomStrip()}<section class="setup"><div class="poster">${pictures[g]}</div><div>
     ${control()?button('lobby',icon('back')+' Games','subtle'):''}
     ${title(heading)}<p>${desc}</p>
     ${g==='buzz'?picks('Deck','pack',room.packs,room.pack):''}
     ${picks(g==='clue'?'Turns':'Rounds','rounds',counts,room.rounds)}
     ${control()?button('start',room.players.length<min?'Need '+min+'+ players':'Start game '+icon('arrow'),'primary','',room.players.length<min):'<p>Waiting for the host…</p>'}
-    </div></section>${roster()}${phone?button('leave','Leave room','subtle'):''}</div>`
+    </div></section>${roster()}${exitButton()}</div>`
 }
 function timer(){
   return room.duration?'<div class="time"><div class="rail"><i id="progress"></i></div><strong id="clock"></strong></div>':''
@@ -134,7 +149,7 @@ function play(){
   return `<section class="stage">${roundHeader()}${label(hint)}${title(esc(prompt))}${input}
     ${phone&&g==='friend'&&mine==null?'<small>Swipe left or right, or tap a choice</small>':''}
     ${phone&&mine!=null?'<p class="accepted">Locked in '+icon('check')+'</p>':''}
-    ${locked()}${tv?button('end','Close answers','subtle'):''}</section>`
+    ${locked()}${hosting&&(!phone||mine!=null)?button('end','Close answers','subtle'):''}</section>`
 }
 function teamRows(){
   return Object.entries(room.teams).map(([k,ids])=>`<div class="row"><div><b>${k}</b><small>${ids.map(nameOf).filter(Boolean).join(', ')}</small></div><strong>${room.points[k]}</strong></div>`).join('')
@@ -147,7 +162,7 @@ function clue(){
   ${ready?`<div class="rows">${teamRows()}</div><p>Describe the word without saying any part of it.</p>
     ${giving||control()?button('go','Start clock','primary'):'<p>Waiting for '+nameOf(room.speaker)+'…</p>'}`:
     giving?button('got','Got it +1','primary')+button('pass','Pass','outline'):'<p>'+(phone?who:'Guess out loud. Only the speaker sees the word.')+'</p>'}
-  ${!ready&&tv?button('end','End turn','subtle'):''}</section>`
+  ${!ready&&hosting?button('end','End turn','subtle'):''}</section>`
 }
 function reveal(){
   const g=room.game
@@ -159,7 +174,7 @@ function reveal(){
     ${phone&&g!=='clue'&&room.me!==room.star?'<h3>+'+person(room.me).gain+' points</h3>':''}
     <div class="rows">${room.summary.map(r=>`<div class="row ${r.correct?'correct':''}"><div><b>${esc(r.label)}</b>${r.authors?'<small>Bluff by '+esc(r.authors)+'</small>':''}</div><span>${esc(r.detail)}</span></div>`).join('')}</div>
     ${control()?button('next',(room.round===room.rounds?'Final scores':'Next round')+' '+icon('arrow'),'primary'):'<p>Waiting for the host…</p>'}
-    ${g!=='clue'&&!phone?'<div class="scores">'+ranking().map(p=>`<span>${esc(p.name)} <b>${p.score}</b>${p.gain?' +'+p.gain:''}</span>`).join('')+'</div>':''}</section>`
+    ${g!=='clue'?'<div class="scores">'+ranking().map(p=>`<span>${esc(p.name)} <b>${p.score}</b>${p.gain?' +'+p.gain:''}</span>`).join('')+'</div>':''}</section>`
 }
 function ranking(){return room.players.filter(p=>p.id!==room.star).sort((a,b)=>b.score-a.score)}
 function final(){
@@ -224,6 +239,12 @@ function swipe(){
     if(Math.abs(dx)>=48)request('answer',Number(dx>0))
   }
 }
+function hostName(){
+  popup(`<h2>Host &amp; Play</h2><p>Keep this tab open and on screen. You’ll play here and run the room.</p>
+    <form id="hostForm"><input required maxlength="18" aria-label="Nickname" placeholder="Your nickname" autocomplete="off">
+    <button class="primary">${room?'Join as host':'Create room'} ${icon('arrow')}</button></form>`)
+  modal.querySelector('input').focus()
+}
 function registration(){
   app.innerHTML=`<section class="signin">${logo}${title('Who’s playing?')}
     <form id="joinForm"><input required maxlength="18" aria-label="Nickname" placeholder="Nickname" autocomplete="off"><button class="primary">Join room ${icon('arrow')}</button></form>
@@ -240,7 +261,16 @@ document.addEventListener('submit',e=>{
     location.reload()
     return
   }
-  if(!value)return notice('Type something first.')
+  if(!value){
+    const field=form.querySelector('input')
+    field.value=''
+    return field.reportValidity()
+  }
+  if(form.id==='hostForm'){
+    modal.close()
+    if(send)return request('host_play',value)
+    return boot(value)
+  }
   request(form.id==='joinForm'?'join':'answer',room?.game==='scale'?value.replaceAll(',',''):value)
 })
 document.addEventListener('click',async e=>{
@@ -248,6 +278,17 @@ document.addEventListener('click',async e=>{
   if(!b||b.disabled)return
   const a=b.dataset.act,v=b.dataset.value
   if(a==='help')return help()
+  if(a==='playHere')return hostName()
+  if(a==='closeRoom')return popup('<h2>End the room?</h2><p>Everyone will disconnect. You’ll need a new room code to play again.</p>'+button('shutdown','End for everyone','primary'))
+  if(a==='shutdown'){
+    window.removeEventListener('beforeunload',warnOnExit)
+    return location.reload()
+  }
+  if(a==='nativeShare'){
+    try{await navigator.share({title:'Couch Club',url:link('join')})}
+    catch(err){if(err.name!=='AbortError')b.textContent='Use Copy above'}
+    return
+  }
   if(a==='close')return modal.close()
   if(a==='code')return enterCode()
   if(a==='full')return document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
@@ -261,7 +302,8 @@ document.addEventListener('click',async e=>{
     return
   }
   if(a==='manage'){
-    popup(`<h2>${nameOf(v)}</h2>${button('captain','Give remote','primary',v,v===room.captain)}${button('remove','Remove player','outline',v)}`)
+    const self=v===room.me
+    popup(`<h2>${nameOf(v)}</h2>${button('captain',self?'Take remote':'Give remote','primary',v,v===room.captain)}${self?'':button('remove','Remove player','outline',v)}`)
     return
   }
   if(a==='quit')return popup('<h2>End this game?</h2><p>Scores will reset. Everyone stays in the room.</p>'+button('lobby','End game','primary'))
@@ -298,14 +340,24 @@ async function request(action='poll',value,turn=room?.turn){
       sessionStorage.setItem(sessionName,key)
       delete result.session
     }
+    if(hosting&&result.me!=='host'&&!phone){
+      phone=true
+      document.body.className='phone'
+      modal.close()
+      window.scrollTo(0,0)
+    }
     if(room?.turn!==result.turn){modal.close();window.scrollTo(0,0)}
+    if(!room&&hosting&&isOnline){
+      keepAwake()
+      window.addEventListener('beforeunload',warnOnExit)
+    }
     room=result
     connected=true
     render()
   }catch(err){
     console.error(err)
     connected=false
-    notice('Can’t reach the TV. Check the room and connection.')
+    notice('Can’t reach the host. Check the room and connection.')
   }finally{
     busy=false
     if(queued){
@@ -318,17 +370,28 @@ async function request(action='poll',value,turn=room?.turn){
     }
   }
 }
-async function boot(){
-  document.body.className=phone?'phone':'tv'
+function warnOnExit(event){
+  if(!room?.players.length)return
+  event.preventDefault()
+  event.returnValue=true
+}
+let wakeLock
+async function keepAwake(){
+  if(!navigator.wakeLock||document.hidden||wakeLock&&!wakeLock.released)return
+  try{wakeLock=await navigator.wakeLock.request('screen')}catch{/* Optional on mobile. */}
+}
+async function boot(nickname){
+  document.body.className=phone||nickname?'phone':'tv'
   bar()
   if(location.protocol==='file:'){
     app.innerHTML='<section class="signin"><h2>Open on GitHub Pages</h2><p>Or run <code>python3 server.py</code> in this folder to play over Wi-Fi.</p></section>'
     return
   }
-  app.innerHTML=`<section class="signin">${logo}${title(tv?'Opening a room…':'Connecting…')}<p>${isOnline&&tv?'Loading the game engine. The first visit can take a moment.':''}</p></section>`
+  app.innerHTML=`<section class="signin">${logo}${title(hosting?'Opening a room…':'Connecting…')}<p>${isOnline&&hosting?'Loading the game engine. The first visit can take a moment.':''}</p></section>`
   try{
-    send=isOnline?await (tv?online.host():online.guest((invite||watch).split('.')[0])):local
-    if(phone&&key===invite)registration()
+    send=isOnline?await (hosting?online.host():online.guest((invite||watch).split('.')[0])):local
+    if(nickname)request('host_play',nickname)
+    else if(phone&&key===invite)registration()
     else request()
   }catch(err){
     console.error(err)
@@ -336,9 +399,20 @@ async function boot(){
   }
 }
 setInterval(tick,100)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&room)request()})
-if(tv&&isOnline&&matchMedia('(max-width:720px)').matches){
-  document.body.className='phone'
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&room){
+    if(hosting&&isOnline)keepAwake()
+    request()
+  }
+})
+if(hosting&&isOnline&&matchMedia('(max-width:720px), (pointer:coarse) and (max-width:1024px)').matches){
+  document.body.className='phone landing'
   bar()
-  app.innerHTML=`<section class="signin">${logo}${title('Couch Club')}${button('code','Join a room','primary')}${button('new','Host a game','outline')}</section>`
+  app.innerHTML=`<section class="signin">
+    <div class="lineup">${pictures.bluff}${pictures.buzz}${pictures.friend}</div>
+    ${title('Couch Club')}
+    ${button('playHere','Host &amp; Play '+icon('arrow'),'primary')}
+    ${button('code','Join a room','outline')}
+    ${button('new',logo+' TV mode','tvlink')}
+    </section>`
 }else boot()
